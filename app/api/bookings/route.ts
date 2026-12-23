@@ -1,8 +1,8 @@
 // This file runs on the server, never in the browser.
-// GET loads bookings from the database and POST saves a new one.
+// GET loads rooms and bookings, POST saves a new booking and DELETE cancels one.
  
 import { Pool } from "pg";
-import { checkTime, DURATIONS, formatDate, OPEN, startTimes, toDate, type Booking } from "../../booking-rules";
+import { checkTime, DURATIONS, formatDate, OPEN, startTimes, toDate, type Booking, type Room } from "../../booking-rules";
  
 // How a booking looks in the database
 type BookingRow = {
@@ -61,29 +61,50 @@ function refuse(error: string, status = 400) {
   return Response.json({ error }, { status });
 }
  
-// Explains the usual setup mistakes in plain words. The full error is in the Command Prompt window.
+// People using the page see one plain message. Whoever runs the app sees the cause in the Command Prompt window.
 function databaseProblem(error: unknown) {
-  console.error(error);
   const { code, message } = error as { code?: string; message?: string };
-  if (message === "NO_DATABASE_URL") return refuse("DATABASE_URL is missing. Add it to .env.local, then restart the app.", 500);
-  if (code === "28P01") return refuse("The database refused the password. Correct it in .env.local, then restart the app.", 500);
-  if (code === "42P01") return refuse("The database has no tables yet. Run setup.sql.", 500);
-  return refuse("The database is not answering. Check that the PostgreSQL service is running on this computer.", 500);
+  let hint = "Check that the PostgreSQL service is running on this computer.";
+  if (message === "NO_DATABASE_URL") hint = "DATABASE_URL is missing. Add it to .env.local, then restart the app.";
+  if (code === "28P01") hint = "The database refused the password. Correct it in .env.local, then restart the app.";
+  if (code === "42P01" || code === "42703") hint = "The database is missing a table or column. Run update-2.sql, or setup.sql if the database is new.";
+  console.error("Database problem:", hint, error);
+  return refuse("The booking system is not available right now. Please try again in a few minutes.", 500);
 }
  
-// Sends back the bookings for the chosen date and for today
+// Finds every booking made with this name, on every date. "Asha Rao" and " asha  rao" count as the same name.
+async function findByName(name: string) {
+  const found = await getPool().query<BookingRow>(
+    `SELECT ${COLUMNS} FROM bookings
+     WHERE lower(regexp_replace(btrim(booked_by), '\\s+', ' ', 'g')) = lower(regexp_replace(btrim($1), '\\s+', ' ', 'g'))
+     ORDER BY starts_at`,
+    [name]
+  );
+  return found.rows;
+}
+ 
+// With ?name=Asha, sends back the bookings made with that name on every date.
+// With ?date=2026-12-22, sends back the rooms, and all bookings for that date and for today.
 export async function GET(request: Request) {
-  const date = new URL(request.url).searchParams.get("date");
-  if (!isDate(date)) return refuse("Choose a valid date.");
+  const search = new URL(request.url).searchParams;
+  const date = search.get("date");
+  const name = search.get("name");
  
   try {
+    if (name !== null) {
+      if (!name.trim()) return refuse("Enter the name you booked with.");
+      return Response.json({ bookings: (await findByName(name)).map(toBooking) });
+    }
+ 
+    if (!isDate(date)) return refuse("Choose a valid date.");
+    const rooms = await getPool().query<Room>("SELECT id, name, location, capacity, facilities FROM rooms ORDER BY id");
     const result = await getPool().query<BookingRow>(
       `SELECT ${COLUMNS} FROM bookings
        WHERE (starts_at >= $1 AND starts_at < $2) OR (starts_at >= $3 AND starts_at < $4)
        ORDER BY starts_at`,
       [...wholeDay(date), ...wholeDay(formatDate(new Date()))]
     );
-    return Response.json({ bookings: result.rows.map(toBooking) });
+    return Response.json({ rooms: rooms.rows, bookings: result.rows.map(toBooking) });
   } catch (error) {
     return databaseProblem(error);
   }
@@ -126,7 +147,7 @@ export async function POST(request: Request) {
     const rooms = await getPool().query<{ name: string; capacity: number }>("SELECT name, capacity FROM rooms WHERE id = $1", [roomId]);
     const room = rooms.rows[0];
     if (!room) return refuse("That room does not exist.");
-    if (attendees > room.capacity) return refuse(`${room.name} is too small. It seats ${room.capacity}.`);
+    if (attendees > room.capacity) return refuse(`${room.name} seats ${room.capacity}, you entered ${attendees}.`);
  
     try {
       // $1, $2 and so on keep what people type separate from the SQL, so it can never run as a command
@@ -138,12 +159,28 @@ export async function POST(request: Request) {
       );
       return Response.json({ booking: toBooking(saved.rows[0]) }, { status: 201 });
     } catch (error) {
-      // The rules in setup.sql refuse overlaps, even if two people press Book together
+      // The no_double_booking rule in setup.sql refuses overlaps, even if two people press Book together
       const { constraint } = error as { constraint?: string };
       if (constraint === "no_double_booking") return refuse(`${room.name} has just been booked for that time. Pick another time or room.`, 409);
-      if (constraint === "no_person_clash") return refuse(`${bookedBy} already has a meeting at that time. Pick another time.`, 409);
       throw error;
     }
+  } catch (error) {
+    return databaseProblem(error);
+  }
+}
+ 
+// Cancels one booking. The name must match the booking, but nothing proves who typed it.
+export async function DELETE(request: Request) {
+  const search = new URL(request.url).searchParams;
+  const id = search.get("id");
+ 
+  try {
+    const booking = (await findByName(search.get("name") ?? "")).find((row) => row.id === id);
+    if (!booking) return refuse("That booking is no longer there. It may already be cancelled.", 404);
+ 
+    const removed = await getPool().query("DELETE FROM bookings WHERE id = $1 AND starts_at > now()", [booking.id]);
+    if (removed.rowCount === 0) return refuse("That meeting has already started, so it cannot be cancelled.", 409);
+    return Response.json({ cancelled: booking.id });
   } catch (error) {
     return databaseProblem(error);
   }

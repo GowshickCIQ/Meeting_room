@@ -1,6 +1,8 @@
+-- For a new, empty database only. If you already have the tables, run update-2.sql instead.
+ 
 -- Lets the no-overlap rule below compare room ids
 CREATE EXTENSION IF NOT EXISTS btree_gist;
-
+ 
 CREATE TABLE rooms (
   id         text PRIMARY KEY,
   name       text NOT NULL UNIQUE,
@@ -8,7 +10,7 @@ CREATE TABLE rooms (
   capacity   integer NOT NULL CHECK (capacity > 0),
   facilities text[] NOT NULL DEFAULT '{}'
 );
-
+ 
 CREATE TABLE bookings (
   id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   room_id    text NOT NULL REFERENCES rooms (id),
@@ -22,18 +24,13 @@ CREATE TABLE bookings (
   CHECK (ends_at > starts_at),
   -- The same room cannot have two bookings that overlap
   CONSTRAINT no_double_booking
-    EXCLUDE USING gist (room_id WITH =, tstzrange(starts_at, ends_at) WITH &&),
-  -- The same person cannot be in two meetings at once (ignores capitals and extra spaces)
-  CONSTRAINT no_person_clash
-    EXCLUDE USING gist (
-      (lower(regexp_replace(btrim(booked_by), '\s+', ' ', 'g'))) WITH =,
-      tstzrange(starts_at, ends_at) WITH &&
-    )
+    EXCLUDE USING gist (room_id WITH =, tstzrange(starts_at, ends_at) WITH &&)
 );
-
+ 
 INSERT INTO rooms (id, name, location, capacity, facilities) VALUES
-  ('R001', 'Rose', 'Floor 1', 4,  '{"Whiteboard"}'),
-  ('R002', 'Lotus', 'Floor 1', 6,  '{"Whiteboard","Video Conferencing"}'),
-  ('R003', 'Sunflower', 'Floor 2', 8,  '{"Video Conferencing"}'),
-  ('R004', 'Jasmine', 'Floor 2', 10, '{"Whiteboard","Video Conferencing","Display"}'),
-  ('R005', 'Lavender', 'Floor 3', 12, '{"Video Conferencing","Display"}');
+  ('R001', 'Orchid', 'Floor 1', 4,  '{"Whiteboard"}'),
+  ('R002', 'Jasmine', 'Floor 1', 6,  '{"Whiteboard","Video Conferencing"}'),
+  ('R003', 'Lavender', 'Floor 2', 8,  '{"Video Conferencing"}'),
+  ('R004', 'Lotus', 'Floor 2', 10, '{"Whiteboard","Video Conferencing","Display"}'),
+  ('R005', 'Tulip', 'Floor 3', 12, '{"Video Conferencing","Display"}');
+ 

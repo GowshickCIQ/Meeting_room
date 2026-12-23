@@ -1,59 +1,47 @@
 "use client";
-
+ 
+import { Fraunces } from "next/font/google";
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
-import { checkTime, CLOSE, DURATIONS, formatDate, formatTime, OPEN, startTimes, STEP, toDate, type Booking } from "./booking-rules";
-
-type Room = {
-  id: string;
-  name: string;
-  location: string;
-  capacity: number;
-  facilities: string[];
-};
-
-const rooms: Room[] = [
-  { id: "R001", name: "Rose", location: "Floor 1", capacity: 4, facilities: ["Whiteboard"] },
-  { id: "R002", name: "Lotus", location: "Floor 1", capacity: 6, facilities: ["Whiteboard", "Video Conferencing"] },
-  { id: "R003", name: "Sunflower", location: "Floor 2", capacity: 8, facilities: ["Video Conferencing"] },
-  { id: "R004", name: "Jasmine", location: "Floor 2", capacity: 10, facilities: ["Whiteboard", "Video Conferencing", "Display"] },
-  { id: "R005", name: "Lavender", location: "Floor 3", capacity: 12, facilities: ["Video Conferencing", "Display"] },
-];
-
+import { checkTime, DAY_END, DURATIONS, formatDate, formatTime, lastBookingDay, LAST_START, OPEN, startTimes, STEP, toDate, type Booking, type Room } from "./booking-rules";
+ 
+// The font for the app name. Next.js downloads it for you, and it is free to use.
+const nameFont = Fraunces({ subsets: ["latin"], weight: "600" });
+ 
+// The name grows with the screen. In each clamp: smallest size, share of the screen width, largest size.
+const nameSize =
+  "text-[clamp(1.4rem,7.6vw,3rem)] leading-tight sm:text-[clamp(2rem,6.3vw,3.25rem)] xl:text-[clamp(2.5rem,3.3vw,3.5rem)]";
+ 
 const LONGEST = Math.max(...DURATIONS);
 const BOOKED_COLOR = "rgb(142, 166, 215)";
 const REFRESH_SECONDS = 5; // how often to look for bookings made in other browsers
-
-// The boxes on the day bar, from opening to closing time
+ 
+// The boxes on the day bar, from opening time to the latest a meeting can end
 const barTimes: number[] = [];
-for (let time = OPEN; time < CLOSE; time += STEP) {
+for (let time = OPEN; time < DAY_END; time += STEP) {
   barTimes.push(time);
 }
-
+ 
 const hourMarks: number[] = [];
-for (let time = OPEN; time <= CLOSE; time += 60) {
+for (let time = OPEN; time <= DAY_END; time += 60) {
   hourMarks.push(time);
 }
-
-// Turns 2026-12-22 into text like Tue 22 Dec
+ 
+// Turns 2026-12-22 into text like Tue 22 Dec, and adds the year when it is not this year
 function formatDay(date: string) {
-  return toDate(date, OPEN).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+  const day = toDate(date, OPEN);
+  const year = day.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
+  return day.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year });
 }
-
+ 
 function people(count: number) {
   return count === 1 ? "1 person" : `${count} people`;
 }
-
-// How far along the day bar a time is, as a percentage. Later than closing counts as the end.
+ 
+// How far along the day bar a time is, as a percentage
 function dayPercent(minutes: number) {
-  return ((Math.min(minutes, CLOSE) - OPEN) / (CLOSE - OPEN)) * 100;
+  return ((minutes - OPEN) / (DAY_END - OPEN)) * 100;
 }
-
-// Treats "Asha Rao" and " asha  rao" as the same person
-function sameName(a: string, b: string) {
-  const tidy = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase();
-  return tidy(a) === tidy(b);
-}
-
+ 
 // The colour guide shown below the meeting form
 const colorKey = [
   { name: "White", meaning: "free, so you can pick it.", look: "border border-stone-300 bg-white" },
@@ -61,15 +49,46 @@ const colorKey = [
   { name: "Blue", meaning: "already booked. Point at it or tap it to see the details.", look: "", color: BOOKED_COLOR },
   { name: "Grey", meaning: "not available, because the time has passed or it is a weekend.", look: "bg-stone-200" },
 ];
-
+ 
 // Looks shared by several boxes: change them here once
 const fieldStyle =
   "mt-1.5 block h-11 w-full rounded-lg border border-stone-300 bg-white px-3 text-base outline-none focus:border-green-800 focus:ring-2 focus:ring-green-800/25";
 const labelStyle = "block text-sm font-medium text-stone-700";
-
+ 
 const arrowStyle =
-  "flex size-11 cursor-pointer items-center justify-center rounded-lg hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-35";
-
+  "flex size-8 cursor-pointer items-center justify-center rounded-full hover:bg-green-100 focus-visible:outline-2 focus-visible:outline-green-800 disabled:cursor-not-allowed disabled:opacity-35";
+ 
+// The logo: a calendar page with a meeting table and chairs on it
+function Logo() {
+  return (
+    <svg viewBox="0 0 48 48" className="size-12 shrink-0 sm:size-14 xl:size-16" aria-hidden="true">
+      <rect x="4" y="7" width="40" height="37" rx="8" fill="#ffffff" />
+      <path d="M4 17 V15 a8 8 0 0 1 8 -8 H36 a8 8 0 0 1 8 8 V17 Z" fill="#4ade80" />
+      <rect x="13" y="3" width="4" height="9" rx="2" fill="#bbf7d0" />
+      <rect x="31" y="3" width="4" height="9" rx="2" fill="#bbf7d0" />
+      {[14.5, 21.5, 28.5].map((x) => (
+        <g key={x} fill="#16a34a">
+          <rect x={x} y="20.5" width="5" height="4" rx="1.5" />
+          <rect x={x} y="36.5" width="5" height="4" rx="1.5" />
+        </g>
+      ))}
+      <rect x="11" y="26" width="26" height="9" rx="3" fill="#14532d" />
+    </svg>
+  );
+}
+ 
+const NO_ANSWER = "The booking system is not available right now. Please try again in a few minutes.";
+ 
+// Reads the server's answer. If something is broken, the server may send a web page instead of data.
+async function readAnswer(response: Response) {
+  try {
+    return await response.json();
+  } catch {
+    console.error(`The bookings address did not answer properly (error ${response.status}). Check app/api/bookings/route.ts.`);
+    return { error: NO_ANSWER };
+  }
+}
+ 
 function Arrow({ path }: { path: string }) {
   return (
     <svg viewBox="0 0 20 20" className="size-5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -77,7 +96,7 @@ function Arrow({ path }: { path: string }) {
     </svg>
   );
 }
-
+ 
 // The details that open above a booked slot
 function BookingCard({ booking }: { booking: Booking }) {
   const middle = (dayPercent(booking.start) + dayPercent(booking.end)) / 2;
@@ -105,25 +124,25 @@ function BookingCard({ booking }: { booking: Booking }) {
     </div>
   );
 }
-
+ 
 // Repeats one petal in a circle around the middle of the picture
 function Petals({ count, path, color, turn = 0 }: { count: number; path: string; color: string; turn?: number }) {
   return Array.from({ length: count }, (_, i) => (
     <path key={i} d={path} fill={color} transform={`rotate(${turn + (360 / count) * i} 28 28)`} />
   ));
 }
-
-// The drawing for each room name. A new room needs its own drawing here.
+ 
+// The drawing for each room name. A new room works without one and shows a plain square.
 const flowers: Record<string, { background: string; drawing: ReactNode }> = {
-  Rose: {
-    background: "#ffe4e6",
+  Orchid: {
+    background: "#f3e8ff",
     drawing: (
       <>
-        <path d="M10 40 Q4 50 14 52 Q24 50 22 40 Z M46 40 Q52 50 42 52 Q32 50 34 40 Z" fill="#3f7d3a" />
-        <Petals count={5} path="M28 28 C12 24 14 7 28 7 C42 7 44 24 28 28 Z" color="#b3132b" />
-        <Petals count={5} path="M28 28 C17 25 18 13 28 13 C38 13 39 25 28 28 Z" color="#d42a42" turn={36} />
-        <circle cx="28" cy="28" r="8.5" fill="#a50f26" />
-        <path d="M28 28 q3 -3 4 1 q0 5 -5 4 q-6 -2 -4 -7 q4 -6 10 -2" fill="none" stroke="#f58a9a" strokeWidth="1.8" strokeLinecap="round" />
+        <path d="M28 30 Q26 44 34 54" fill="none" stroke="#5d8a4a" strokeWidth="2.4" strokeLinecap="round" />
+        <Petals count={3} path="M28 28 C20 21 21 9 28 4 C35 9 36 21 28 28 Z" color="#d8a4ec" />
+        <path d="M28 27 C20 12 4 13 4 23 C4 33 18 35 28 27 Z M28 27 C36 12 52 13 52 23 C52 33 38 35 28 27 Z" fill="#b565d9" />
+        <path d="M28 26 C21 28 21 36 28 41 C35 36 35 28 28 26 Z" fill="#7e22a8" />
+        <circle cx="28" cy="27" r="3" fill="#fde047" />
       </>
     ),
   },
@@ -138,14 +157,14 @@ const flowers: Record<string, { background: string; drawing: ReactNode }> = {
       </>
     ),
   },
-  Sunflower: {
-    background: "#dff1fb",
+  Tulip: {
+    background: "#fef3c7",
     drawing: (
       <>
-        <Petals count={14} path="M28 24 C22 16 25 8 28 3 C31 8 34 16 28 24 Z" color="#f0a500" />
-        <Petals count={14} path="M28 24 C23 17 25 10 28 6 C31 10 33 17 28 24 Z" color="#ffcb2e" turn={13} />
-        <circle cx="28" cy="28" r="10.5" fill="#5b3413" />
-        <circle cx="28" cy="28" r="6" fill="#7d4c20" />
+        <path d="M28 32 V54" fill="none" stroke="#4d8b3f" strokeWidth="2.8" strokeLinecap="round" />
+        <path d="M28 53 C16 51 11 42 11 34 C21 37 27 44 28 53 Z M28 53 C40 51 45 42 45 34 C35 37 29 44 28 53 Z" fill="#62a352" />
+        <path d="M28 35 C16 35 13 24 15 8 C21 11 25 15 28 20 C31 15 35 11 41 8 C43 24 40 35 28 35 Z" fill="#e23b4e" />
+        <path d="M28 35 C20 30 20 14 28 5 C36 14 36 30 28 35 Z" fill="#f4707c" />
       </>
     ),
   },
@@ -175,7 +194,7 @@ const flowers: Record<string, { background: string; drawing: ReactNode }> = {
     ),
   },
 };
-
+ 
 // The flower picture beside each room name
 function RoomPicture({ name }: { name: string }) {
   const flower = flowers[name];
@@ -185,7 +204,7 @@ function RoomPicture({ name }: { name: string }) {
     </svg>
   );
 }
-
+ 
 // A small highlighted label, used for floor, seats and facilities
 function Tag({ children, strong = false }: { children: ReactNode; strong?: boolean }) {
   return (
@@ -194,7 +213,7 @@ function Tag({ children, strong = false }: { children: ReactNode; strong?: boole
     </li>
   );
 }
-
+ 
 export default function Home() {
   const [now, setNow] = useState<Date | null>(null);
   const [pickedDate, setPickedDate] = useState<string | null>(null); // null until you choose one
@@ -204,6 +223,9 @@ export default function Home() {
   const [bookedBy, setBookedBy] = useState("");
   const [attendees, setAttendees] = useState(1);
   const [notes, setNotes] = useState("");
+  const [rooms, setRooms] = useState<Room[]>([]); // the room details come from the database
+  const [location, setLocation] = useState(""); // room search: "" means any floor
+  const [seats, setSeats] = useState(0); // room search: 0 means any size
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [loadedDate, setLoadedDate] = useState(""); // the date whose bookings have arrived
   const [loadProblem, setLoadProblem] = useState("");
@@ -211,18 +233,24 @@ export default function Home() {
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null); // what happened after pressing Book
   const [shownBooking, setShownBooking] = useState(""); // id of the booking whose details are open
+  // My bookings: what is typed there, then the bookings found and the name that found them
+  const [ownerName, setOwnerName] = useState("");
+  const [mine, setMine] = useState<{ name: string; bookings: Booking[] } | null>(null);
+  const [mineResult, setMineResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [mineBusy, setMineBusy] = useState(false);
+  const [confirming, setConfirming] = useState(""); // id of the booking about to be cancelled
   // Remembers a drag on a day bar: the box it began on, and whether it is moving the picked time
   const drag = useRef<{ from: number; last: number; moving: boolean; offset: number; moved: boolean } | null>(null);
-
+ 
   // Keep the current time up to date, once a second
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(timer);
   }, []);
-
+ 
   const today = now ? formatDate(now) : "";
   const date = pickedDate ?? today; // start on today's date
-
+ 
   // Load the bookings from the database now, every few seconds, and when you come back to this tab
   useEffect(() => {
     if (!date) return;
@@ -230,15 +258,16 @@ export default function Home() {
     async function load() {
       try {
         const response = await fetch(`/api/bookings?date=${date}`, { cache: "no-store" });
-        const data = await response.json();
+        const data = await readAnswer(response);
         if (!current) return;
-        if (response.ok) {
+        if (data.bookings) {
+          setRooms(data.rooms);
           setBookings(data.bookings);
           setLoadedDate(date);
         }
-        setLoadProblem(response.ok ? "" : data.error);
+        setLoadProblem(data.bookings ? "" : data.error);
       } catch {
-        if (current) setLoadProblem("Cannot reach the app. Check that npm run dev is still running.");
+        if (current) setLoadProblem(NO_ANSWER);
       }
     }
     load();
@@ -250,57 +279,50 @@ export default function Home() {
       window.removeEventListener("focus", load);
     };
   }, [date, today, refresh]);
-
+ 
   if (!now) return <main className="flex-1 bg-white p-8 font-sans text-stone-600">Loading...</main>;
-
-  const lastDay = formatDate(new Date(now.getFullYear(), now.getMonth() + 1, 0));
-
+ 
+  const lastDay = lastBookingDay(now);
+ 
   // Offer only start times that are still to come
   const openTimes = startTimes.filter((time) => !date || toDate(date, time) > now);
   const start = openTimes.includes(pickedStart) ? pickedStart : openTimes[0] ?? OPEN;
   const end = start + duration;
-
+ 
   const timeProblem = checkTime(date, start, now);
   let problem = loadProblem || timeProblem;
   if (!problem && loadedDate !== date) problem = "Loading bookings...";
-
-  // One person cannot be in two meetings at once, even in different rooms
-  const clash = bookings.find(
-    (b) => b.date === date && start < b.end && end > b.start && sameName(b.bookedBy, bookedBy)
-  );
-  if (!problem && clash) {
-    const roomName = rooms.find((room) => room.id === clash.roomId)?.name;
-    problem = `${clash.bookedBy} already has a meeting in ${roomName} from ${formatTime(clash.start)} to ${formatTime(clash.end)}. Pick another time.`;
-  }
+ 
   if (!problem && !title.trim()) problem = "Enter a meeting title.";
   if (!problem && !bookedBy.trim()) problem = "Enter your name.";
   if (!problem && (!Number.isInteger(attendees) || attendees < 1)) problem = "Enter how many people will attend.";
-
+ 
   function isFree(roomId: string, from = start, to = end) {
     return !bookings.some(
       (b) => b.roomId === roomId && b.date === date && from < b.end && to > b.start
     );
   }
-
+ 
   // Can this stretch of the day bar be picked? It must be still to come and free.
+  // Boxes after the last start time can only be the end of a meeting, not its start.
   function canPick(roomId: string, from: number, to: number) {
-    return checkTime(date, from, new Date()) === "" && isFree(roomId, from, to);
+    return from <= LAST_START && checkTime(date, from, new Date()) === "" && isFree(roomId, from, to);
   }
-
+ 
   // Fills in the Start and Duration fields
   function pickTime(from: number, to: number) {
     setPickedStart(from);
     setDuration(to - from);
     setResult(null);
   }
-
+ 
   // Which box of the bar is under the mouse or finger
   function timeAt(e: PointerEvent<HTMLDivElement>) {
     const bar = e.currentTarget.getBoundingClientRect();
     const box = Math.floor(((e.clientX - bar.left) / bar.width) * barTimes.length);
     return barTimes[Math.min(Math.max(box, 0), barTimes.length - 1)];
   }
-
+ 
   // Moves the chosen date back or forward
   function changeDay(days: number) {
     const day = toDate(date || today, OPEN);
@@ -308,7 +330,7 @@ export default function Home() {
     setPickedDate(formatDate(day));
     setResult(null);
   }
-
+ 
   // Opens the details of the booking under the mouse or finger, or closes them if there is none
   function showBookingAt(e: PointerEvent<HTMLDivElement>, roomId: string) {
     const time = timeAt(e);
@@ -317,15 +339,16 @@ export default function Home() {
     );
     setShownBooking(booking?.id ?? "");
   }
-
+ 
   function startDrag(e: PointerEvent<HTMLDivElement>) {
     if (e.button !== 0) return;
     const time = timeAt(e);
     e.currentTarget.setPointerCapture(e.pointerId);
     const moving = !timeProblem && time >= start && time < end;
-    drag.current = { from: time, last: time, moving, offset: time - start, moved: false };
+    // Pressing after the last start time picks a meeting that begins at the last start time
+    drag.current = { from: Math.min(time, LAST_START), last: time, moving, offset: time - start, moved: false };
   }
-
+ 
   function moveDrag(e: PointerEvent<HTMLDivElement>, roomId: string) {
     const d = drag.current;
     if (!d) {
@@ -336,14 +359,14 @@ export default function Home() {
     if (time === d.last) return;
     d.last = time;
     d.moved = true;
-
+ 
     if (d.moving) {
       // Slide the picked time along, keeping its length
-      const from = Math.min(Math.max(time - d.offset, OPEN), CLOSE - STEP);
+      const from = Math.min(Math.max(time - d.offset, OPEN), LAST_START);
       if (canPick(roomId, from, from + duration)) pickTime(from, from + duration);
       return;
     }
-
+ 
     // Stretch a new time from where the drag began, stopping at anything not free
     if (!canPick(roomId, d.from, d.from + STEP)) return;
     let from = d.from;
@@ -352,19 +375,20 @@ export default function Home() {
     while (from > time && to - from < LONGEST && canPick(roomId, from - STEP, to)) from -= STEP;
     pickTime(from, to);
   }
-
+ 
   function endDrag(e: PointerEvent<HTMLDivElement>, roomId: string) {
     const d = drag.current;
     drag.current = null;
     showBookingAt(e, roomId);
     if (!d || d.moved) return;
-    // A plain click: keep the chosen duration, or shorten it to fit the gap
+    // A plain click: keep the chosen duration, make it reach the box clicked, or shorten it to fit the gap
     if (!canPick(roomId, d.from, d.from + STEP)) return;
+    const wanted = Math.max(duration, d.last + STEP - d.from);
     let to = d.from + STEP;
-    while (to - d.from < duration && canPick(roomId, d.from, to + STEP)) to += STEP;
+    while (to - d.from < wanted && canPick(roomId, d.from, to + STEP)) to += STEP;
     pickTime(d.from, to);
   }
-
+ 
   async function book(room: Room) {
     // Check the time again at the moment of the click
     if (saving || problem || checkTime(date, start, new Date())) return;
@@ -378,59 +402,113 @@ export default function Home() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ title, bookedBy, attendees, notes, roomId: room.id, date, start, end }),
       });
-      const data = await response.json();
-      if (response.ok) {
+      const data = await readAnswer(response);
+      if (data.booking) {
         setResult({ ok: true, text: `${room.name} is booked for ${formatDay(date)}, ${formatTime(start)} to ${formatTime(end)}.` });
         setTitle("");
+        setBookedBy("");
         setNotes("");
+        setAttendees(1);
+        // Keep the My bookings list up to date if it is open
+        if (mine) findMine(mine.name);
       } else {
         setResult({ ok: false, text: data.error });
       }
     } catch {
-      setResult({ ok: false, text: "Cannot reach the app, so the booking may not be saved. Check the room's bar before trying again." });
+      setResult({ ok: false, text: "The booking system did not answer, so your booking may not be saved. Check the room's bar before trying again." });
     }
     setSaving(false);
     setRefresh((count) => count + 1);
   }
-
+ 
+  // Asks the server for the bookings made with this name, on every date
+  async function findMine(name: string) {
+    setMineBusy(true);
+    try {
+      const response = await fetch(`/api/bookings?name=${encodeURIComponent(name)}`, { cache: "no-store" });
+      const data = await readAnswer(response);
+      if (data.bookings?.length === 0) {
+        setMineResult({ ok: false, text: `No bookings found for ${name.trim()}. Check the spelling and try again.` });
+      } else if (data.bookings) {
+        setMine({ name, bookings: data.bookings });
+        setOwnerName("");
+        setMineResult(null);
+      } else {
+        setMineResult({ ok: false, text: data.error });
+      }
+    } catch {
+      setMineResult({ ok: false, text: NO_ANSWER });
+    }
+    setMineBusy(false);
+  }
+ 
+  async function cancelBooking(booking: Booking) {
+    if (!mine || mineBusy) return;
+    setMineBusy(true);
+    try {
+      const response = await fetch(`/api/bookings?id=${booking.id}&name=${encodeURIComponent(mine.name)}`, { method: "DELETE" });
+      const data = await readAnswer(response);
+      if (data.cancelled || response.status === 404) {
+        setMine({ ...mine, bookings: mine.bookings.filter((b) => b.id !== booking.id) });
+      }
+      setMineResult(data.cancelled ? { ok: true, text: `"${booking.title}" is cancelled, and the room is free again.` } : { ok: false, text: data.error });
+    } catch {
+      setMineResult({ ok: false, text: "The booking system did not answer, so the booking may not be cancelled. Please try again in a few minutes." });
+    }
+    setConfirming("");
+    setMineBusy(false);
+    setRefresh((count) => count + 1);
+  }
+ 
+  // The room search
+  const locations = [...new Set(rooms.map((room) => room.location))].sort();
+  const sizes = [...new Set(rooms.map((room) => room.capacity))].sort((a, b) => a - b);
+  const foundRooms = rooms.filter((room) => (!location || room.location === location) && room.capacity >= seats);
+ 
+  // My bookings: the next meeting first, then earlier ones with the latest first
+  const hasStarted = (b: Booking) => toDate(b.date, b.start) <= now;
+  const myBookings = mine ? [...mine.bookings.filter((b) => !hasStarted(b)), ...mine.bookings.filter(hasStarted).reverse()] : [];
+ 
   // Only today's bookings are listed, earliest first
   const todaysBookings = bookings.filter((b) => b.date === today).sort((a, b) => a.start - b.start);
-
+ 
   return (
     <main onPointerDown={() => setShownBooking("")} className="flex-1 bg-white font-sans text-stone-900 [color-scheme:light]">
+      {/* The name is centred. On wide screens the date bar sits on its right, and on smaller ones below it. */}
       <header className="bg-green-950 text-white">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-8 gap-y-4 px-4 py-8 sm:px-8">
-          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Meeting Room Booking</h1>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <div className="flex items-center rounded-lg bg-white/10">
+        <div className="mx-auto grid max-w-[100rem] items-center gap-5 px-4 py-9 sm:px-8 sm:py-11 xl:py-14 xl:grid-cols-[1fr_auto_1fr]">
+          <div className="flex flex-col items-center justify-center gap-2 sm:flex-row sm:gap-3 xl:col-start-2">
+            <Logo />
+            <h1 className={`${nameFont.className} whitespace-nowrap ${nameSize}`}>Meeting Room Booking</h1>
+          </div>
+          <div className="flex items-center gap-3 justify-self-center text-sm xl:justify-self-end">
+            <div className="flex items-center rounded-full bg-white p-1 text-green-950">
+              <button
+                type="button"
+                aria-pressed={date === today}
+                onClick={() => { setPickedDate(null); setResult(null); }}
+                className={`h-8 cursor-pointer rounded-full px-3 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-green-800 ${date === today ? "bg-green-800 text-white" : "bg-green-100 hover:bg-green-200"}`}
+              >
+                Today
+              </button>
               <button type="button" aria-label="Previous date" onClick={() => changeDay(-1)} className={arrowStyle}>
                 <Arrow path="M12.5 4 L6.5 10 L12.5 16" />
               </button>
-              <span aria-live="polite" className="w-28 text-center font-semibold">{formatDay(date || today)}</span>
+              <span aria-live="polite" className="min-w-22 whitespace-nowrap text-center font-semibold">{formatDay(date || today)}</span>
               <button type="button" aria-label="Next date" onClick={() => changeDay(1)} disabled={date >= lastDay} className={arrowStyle}>
                 <Arrow path="M7.5 4 L13.5 10 L7.5 16" />
               </button>
             </div>
-            {date !== today && (
-              <button
-                type="button"
-                onClick={() => { setPickedDate(null); setResult(null); }}
-                className="h-11 cursor-pointer rounded-lg px-3 font-semibold underline underline-offset-4 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-white"
-              >
-                Back to today
-              </button>
-            )}
-            <p className="text-green-100">Time now {formatTime(now.getHours() * 60 + now.getMinutes())}</p>
           </div>
         </div>
       </header>
-
+ 
       <div className="mx-auto grid max-w-6xl gap-10 px-4 py-8 sm:px-8 lg:grid-cols-[340px_minmax(0,1fr)]">
         {/* Left side: the booking form and the colour guide. Changing any field clears the success message. */}
         <div className="space-y-6 self-start">
           <form onSubmit={(e) => e.preventDefault()} onChange={() => setResult(null)} className="space-y-5 rounded-2xl bg-green-50 p-5 sm:p-6">
             <h2 className="text-xl font-semibold">Your meeting</h2>
-
+ 
             <div className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-3">
               <label className={labelStyle}>
                 Date
@@ -446,9 +524,9 @@ export default function Home() {
                 </select>
               </label>
             </div>
-
+ 
             {timeProblem && <p className="text-sm font-medium text-red-700">{timeProblem}</p>}
-
+ 
             <fieldset>
               <legend className={labelStyle}>Duration in minutes</legend>
               <div className="mt-1.5 grid grid-cols-4 gap-2">
@@ -463,7 +541,7 @@ export default function Home() {
                 ))}
               </div>
             </fieldset>
-
+ 
             <label className={labelStyle}>
               Meeting title
               <input value={title} onChange={(e) => setTitle(e.target.value)} className={fieldStyle} />
@@ -483,7 +561,7 @@ export default function Home() {
               <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} className={`${fieldStyle} h-auto py-2`} />
             </label>
           </form>
-
+ 
           <section>
             <h2 className="font-semibold">What the colours mean</h2>
             <ul className="mt-3 space-y-3 text-sm text-stone-700">
@@ -496,22 +574,49 @@ export default function Home() {
             </ul>
           </section>
         </div>
-
+ 
         {/* Right side: the rooms, then the bookings */}
         <div className="min-w-0">
           <h2 className="text-2xl font-bold tracking-tight">Choose a room</h2>
           <p role="status" className={`mt-1 ${loadProblem || result?.ok === false ? "font-medium text-red-700" : result?.ok ? "font-semibold text-green-800" : "text-stone-600"}`}>
             {loadProblem || result?.text || problem || `${formatDay(date)}, ${formatTime(start)} to ${formatTime(end)}, for ${people(attendees)}.`}
           </p>
-
+ 
           {date && (
             <p className="mt-1 text-sm text-stone-600">
-              Click a time on any bar, or drag across it to choose how long. To start at {formatTime(CLOSE)}, use the Start list.
+              Click a time on any bar, or drag across it to choose how long. The last start time is {formatTime(LAST_START)}.
             </p>
           )}
-
+ 
+          <div role="search" aria-label="Search rooms" className="mt-4 grid grid-cols-2 gap-3 sm:max-w-md">
+            <label className={labelStyle}>
+              Location
+              <select value={location} onChange={(e) => setLocation(e.target.value)} className={fieldStyle}>
+                <option value="">Any floor</option>
+                {locations.map((place) => (
+                  <option key={place} value={place}>{place}</option>
+                ))}
+              </select>
+            </label>
+            <label className={labelStyle}>
+              Capacity
+              <select value={seats} onChange={(e) => setSeats(Number(e.target.value))} className={fieldStyle}>
+                <option value={0}>Any size</option>
+                {sizes.map((size) => (
+                  <option key={size} value={size}>{size} seats or more</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {rooms.length > 0 && foundRooms.length === 0 && (
+            <p className="mt-4 font-medium">
+              No room matches that location and capacity.{" "}
+              <button type="button" onClick={() => { setLocation(""); setSeats(0); }} className="cursor-pointer text-green-800 underline">Show all rooms</button>
+            </p>
+          )}
+ 
           <ul className="mt-4 divide-y divide-stone-200 border-y border-stone-200">
-            {rooms.map((room) => {
+            {foundRooms.map((room) => {
               const free = isFree(room.id);
               const fits = attendees <= room.capacity;
               const dayBookings = bookings.filter((b) => b.roomId === room.id && b.date === date);
@@ -529,6 +634,7 @@ export default function Home() {
                           <Tag key={facility}>{facility}</Tag>
                         ))}
                       </ul>
+                      {!fits && <p className="mt-1.5 text-sm font-medium text-red-700">Seats {room.capacity}, you entered {attendees}.</p>}
                     </div>
                     <button
                       type="button"
@@ -536,10 +642,10 @@ export default function Home() {
                       disabled={saving || problem !== "" || !free || !fits}
                       className="min-h-11 max-w-32 shrink-0 cursor-pointer rounded-lg bg-green-800 px-5 leading-tight sm:max-w-none font-semibold text-white outline-offset-2 hover:bg-green-900 focus-visible:outline-2 focus-visible:outline-green-800 disabled:cursor-not-allowed disabled:bg-stone-100 disabled:text-stone-500"
                     >
-                      {!free ? "Slot has been booked" : !fits ? "Too small" : "Book"}
+                      {!free ? "Slot has been booked" : "Book"}
                     </button>
                   </div>
-
+ 
                   {/* The office day as a bar. Click or drag on it to pick a time. */}
                   {date && (
                     <div className="relative mt-4">
@@ -554,7 +660,7 @@ export default function Home() {
                         className="relative flex h-11 touch-pan-y select-none overflow-hidden rounded-md border border-stone-300 bg-white"
                       >
                         {barTimes.map((time) => {
-                          const past = checkTime(date, time, now) !== "";
+                          const past = checkTime(date, Math.min(time, LAST_START), now) !== "";
                           return (
                             <div
                               key={time}
@@ -587,7 +693,7 @@ export default function Home() {
                         {hourMarks.map((time, i) => (
                           <span
                             key={time}
-                            className={`absolute ${i % 3 === 0 ? "" : "hidden sm:block"} ${time === OPEN ? "" : time === CLOSE ? "-translate-x-full" : "-translate-x-1/2"}`}
+                            className={`absolute ${i % 3 === 0 || time === DAY_END ? "" : "hidden sm:block"} ${time === OPEN ? "" : time === DAY_END ? "-translate-x-full" : "-translate-x-1/2"}`}
                             style={{ left: `${dayPercent(time)}%` }}
                           >
                             {formatTime(time)}
@@ -603,7 +709,63 @@ export default function Home() {
               );
             })}
           </ul>
-
+ 
+          <h2 className="mt-12 text-2xl font-bold tracking-tight">My bookings</h2>
+          {!mine && (
+            <form onSubmit={(e) => { e.preventDefault(); if (!mineBusy) findMine(ownerName); }}>
+              <p className="mt-1 text-stone-600">Enter the name you booked with to see your bookings on every date, or to cancel one.</p>
+              <div className="mt-4 flex flex-wrap items-end gap-3">
+                <label className={`${labelStyle} min-w-0 flex-1 basis-40`}>
+                  Name you booked with
+                  <input autoComplete="off" maxLength={100} value={ownerName} onChange={(e) => setOwnerName(e.target.value)} className={fieldStyle} />
+                </label>
+                <button type="submit" disabled={mineBusy || !ownerName.trim()} className="h-11 cursor-pointer rounded-lg bg-green-800 px-5 font-semibold text-white outline-offset-2 hover:bg-green-900 focus-visible:outline-2 focus-visible:outline-green-800 disabled:cursor-not-allowed disabled:bg-stone-100 disabled:text-stone-500">
+                  Show my bookings
+                </button>
+              </div>
+            </form>
+          )}
+          {mine && (
+            <p className="mt-1 text-stone-600">
+              {myBookings.length === 0 ? "No bookings left" : "All bookings"} for {mine.name.trim()}.{" "}
+              <button type="button" onClick={() => { setMine(null); setMineResult(null); setConfirming(""); }} className="cursor-pointer text-green-800 underline">Hide my bookings</button>
+            </p>
+          )}
+          <p role="status" className={`mt-2 font-medium ${mineResult?.ok ? "text-green-800" : "text-red-700"}`}>{mineResult?.text}</p>
+          <ul className="mt-4 space-y-3">
+            {myBookings.map((b) => {
+              const room = rooms.find((r) => r.id === b.roomId);
+              return (
+                <li key={b.id} className="flex flex-wrap items-center gap-4 rounded-xl border border-stone-200 p-4">
+                  <RoomPicture name={room?.name ?? ""} />
+                  <div className="min-w-0 flex-1 basis-48 wrap-anywhere">
+                    <h3 className="font-semibold">{b.title}</h3>
+                    <p className="text-sm text-stone-600">
+                      {room?.name}, {formatDay(b.date)}, {formatTime(b.start)} to {formatTime(b.end)}, for {people(b.attendees)}
+                    </p>
+                    {b.notes && <p className="mt-1 text-sm">Notes: {b.notes}</p>}
+                  </div>
+                  {hasStarted(b) ? (
+                    <p className="text-sm text-stone-500">{toDate(b.date, b.end) <= now ? "Finished" : "In progress"}</p>
+                  ) : confirming === b.id ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button type="button" disabled={mineBusy} onClick={() => cancelBooking(b)} className="h-11 cursor-pointer rounded-lg bg-red-700 px-4 font-semibold text-white outline-offset-2 hover:bg-red-800 focus-visible:outline-2 focus-visible:outline-red-700 disabled:opacity-50">
+                        Yes, cancel it
+                      </button>
+                      <button type="button" onClick={() => setConfirming("")} className="h-11 cursor-pointer rounded-lg border border-stone-300 px-4 font-semibold hover:bg-stone-50 focus-visible:outline-2 focus-visible:outline-green-800">
+                        Keep it
+                      </button>
+                    </div>
+                  ) : (
+                    <button type="button" onClick={() => { setConfirming(b.id); setMineResult(null); }} className="h-11 cursor-pointer rounded-lg border border-red-700 px-4 font-semibold text-red-700 hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-red-700">
+                      Cancel booking
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+ 
           <h2 className="mt-12 text-2xl font-bold tracking-tight">Today&apos;s bookings</h2>
           <p className="mt-1 text-stone-600">
             This list shows only today&apos;s bookings, {formatDay(today)}. To check another day, use the arrows at the top and look for blue on the room bars.
@@ -632,3 +794,4 @@ export default function Home() {
     </main>
   );
 }
+ 
