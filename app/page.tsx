@@ -14,6 +14,7 @@ const nameSize =
 const LONGEST = Math.max(...DURATIONS);
 const BOOKED_COLOR = "rgb(142, 166, 215)";
 const REFRESH_SECONDS = 5; // how often to look for bookings made in other browsers
+const POPUP_SECONDS = 8; // how long the green message stays before it closes by itself
  
 // The boxes on the day bar, from opening time to the latest a meeting can end
 const barTimes: number[] = [];
@@ -231,7 +232,8 @@ export default function Home() {
   const [loadProblem, setLoadProblem] = useState("");
   const [refresh, setRefresh] = useState(0); // adding 1 loads the bookings again straight away
   const [saving, setSaving] = useState(false);
-  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null); // what happened after pressing Book
+  const [bookError, setBookError] = useState(""); // why the last booking was refused
+  const [popup, setPopup] = useState<{ text: string } | null>(null); // the green message after a booking is saved
   const [shownBooking, setShownBooking] = useState(""); // id of the booking whose details are open
   // My bookings: what is typed there, then the bookings found and the name that found them
   const [ownerName, setOwnerName] = useState("");
@@ -247,6 +249,13 @@ export default function Home() {
     const timer = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(timer);
   }, []);
+ 
+  // Close the green message by itself after a while
+  useEffect(() => {
+    if (!popup) return;
+    const timer = setTimeout(() => setPopup(null), POPUP_SECONDS * 1000);
+    return () => clearTimeout(timer);
+  }, [popup]);
  
   const today = now ? formatDate(now) : "";
   const date = pickedDate ?? today; // start on today's date
@@ -313,7 +322,7 @@ export default function Home() {
   function pickTime(from: number, to: number) {
     setPickedStart(from);
     setDuration(to - from);
-    setResult(null);
+    setBookError("");
   }
  
   // Which box of the bar is under the mouse or finger
@@ -328,7 +337,7 @@ export default function Home() {
     const day = toDate(date || today, OPEN);
     day.setDate(day.getDate() + days);
     setPickedDate(formatDate(day));
-    setResult(null);
+    setBookError("");
   }
  
   // Opens the details of the booking under the mouse or finger, or closes them if there is none
@@ -394,7 +403,8 @@ export default function Home() {
     if (saving || problem || checkTime(date, start, new Date())) return;
     if (!isFree(room.id) || attendees > room.capacity) return;
     setSaving(true);
-    setResult(null);
+    setBookError("");
+    setPopup(null);
     try {
       // The server checks everything again, then saves the booking in the database
       const response = await fetch("/api/bookings", {
@@ -404,7 +414,7 @@ export default function Home() {
       });
       const data = await readAnswer(response);
       if (data.booking) {
-        setResult({ ok: true, text: `${room.name} is booked for ${formatDay(date)}, ${formatTime(start)} to ${formatTime(end)}.` });
+        setPopup({ text: `${room.name} is booked for ${formatDay(date)}, ${formatTime(start)} to ${formatTime(end)}.` });
         setTitle("");
         setBookedBy("");
         setNotes("");
@@ -412,10 +422,10 @@ export default function Home() {
         // Keep the My bookings list up to date if it is open
         if (mine) findMine(mine.name);
       } else {
-        setResult({ ok: false, text: data.error });
+        setBookError(data.error);
       }
     } catch {
-      setResult({ ok: false, text: "The booking system did not answer, so your booking may not be saved. Check the room's bar before trying again." });
+      setBookError("The booking system did not answer, so your booking may not be saved. Check the room's bar before trying again.");
     }
     setSaving(false);
     setRefresh((count) => count + 1);
@@ -486,7 +496,7 @@ export default function Home() {
               <button
                 type="button"
                 aria-pressed={date === today}
-                onClick={() => { setPickedDate(null); setResult(null); }}
+                onClick={() => { setPickedDate(null); setBookError(""); }}
                 className={`h-8 cursor-pointer rounded-full px-3 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-green-800 ${date === today ? "bg-green-800 text-white" : "bg-green-100 hover:bg-green-200"}`}
               >
                 Today
@@ -503,10 +513,10 @@ export default function Home() {
         </div>
       </header>
  
-      <div className="mx-auto grid max-w-6xl gap-10 px-4 py-8 sm:px-8 lg:grid-cols-[340px_minmax(0,1fr)]">
-        {/* Left side: the booking form and the colour guide. Changing any field clears the success message. */}
+      <div className="mx-auto grid max-w-6xl gap-10 px-4 pt-14 pb-8 sm:px-8 lg:grid-cols-[340px_minmax(0,1fr)]">
+        {/* Left side: the booking form and the colour guide. Changing any field clears the last booking error. */}
         <div className="space-y-6 self-start">
-          <form onSubmit={(e) => e.preventDefault()} onChange={() => setResult(null)} className="space-y-5 rounded-2xl bg-green-50 p-5 sm:p-6">
+          <form onSubmit={(e) => e.preventDefault()} onChange={() => setBookError("")} className="space-y-5 rounded-2xl bg-green-50 p-5 sm:p-6">
             <h2 className="text-xl font-semibold">Your meeting</h2>
  
             <div className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-3">
@@ -577,9 +587,24 @@ export default function Home() {
  
         {/* Right side: the rooms, then the bookings */}
         <div className="min-w-0">
+          {/* The green message after a booking. It is centred above the heading, and stays at the top of the window when you scroll down. */}
+          <div role="status" className="sticky top-20 z-50 h-0">
+            {popup && (
+              <div className="absolute bottom-1.5 left-1/2 flex w-max max-w-full -translate-x-1/2 items-center gap-3 rounded-md bg-green-700 py-1 pl-4 pr-2 text-white shadow-lg">
+                <svg viewBox="0 0 20 20" className="size-5 shrink-0" aria-hidden="true">
+                  <circle cx="10" cy="10" r="10" fill="#ffffff" />
+                  <path d="M5.8 10.4 L8.8 13.3 L14.3 7.2" fill="none" stroke="#15803d" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                <p className="font-medium">{popup.text}</p>
+                <button type="button" aria-label="Close message" onClick={() => setPopup(null)} className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-green-800 focus-visible:outline-2 focus-visible:outline-white">
+                  <Arrow path="M5 5 L15 15 M15 5 L5 15" />
+                </button>
+              </div>
+            )}
+          </div>
           <h2 className="text-2xl font-bold tracking-tight">Choose a room</h2>
-          <p role="status" className={`mt-1 ${loadProblem || result?.ok === false ? "font-medium text-red-700" : result?.ok ? "font-semibold text-green-800" : "text-stone-600"}`}>
-            {loadProblem || result?.text || problem || `${formatDay(date)}, ${formatTime(start)} to ${formatTime(end)}, for ${people(attendees)}.`}
+          <p role="status" className={`mt-1 ${loadProblem || bookError ? "font-medium text-red-700" : "text-stone-600"}`}>
+            {loadProblem || bookError || problem || `${formatDay(date)}, ${formatTime(start)} to ${formatTime(end)}, for ${people(attendees)}.`}
           </p>
  
           {date && (
