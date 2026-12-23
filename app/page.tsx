@@ -13,7 +13,7 @@ const nameSize =
  
 const LONGEST = Math.max(...DURATIONS);
 const BOOKED_COLOR = "rgb(142, 166, 215)";
-const REFRESH_SECONDS = 5; // how often to look for bookings made in other browsers
+const REFRESH_SECONDS = 30; // how often to look for bookings made in other browsers
 const POPUP_SECONDS = 8; // how long the green message stays before it closes by itself
  
 // The boxes on the day bar, from opening time to the latest a meeting can end
